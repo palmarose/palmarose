@@ -92,6 +92,23 @@ function check(code,label){
  const c=el('input',{type:'checkbox',id:'auto-'+code,checked:auto[code],onchange:()=>{auto[code]=c.checked}});
  return el('label',null,c,' '+label);
 }
+// MyMemory accepts at most 500 bytes per request, so long text is sent in pieces
+async function freeTranslate(text,to){
+ const size=t=>new TextEncoder().encode(t).length,parts=[''];
+ for(const w of text.trim().split(/\s+/).filter(Boolean)){
+  const last=parts[parts.length-1],next=last?last+' '+w:w;
+  if(size(next)<=450)parts[parts.length-1]=next;else parts.push(w);
+ }
+ const done=[];
+ for(const part of parts.filter(Boolean)){
+  const r=await fetch('https://api.mymemory.translated.net/get?langpair='+encodeURIComponent('id|'+to)+'&q='+encodeURIComponent(part));
+  const j=await r.json();
+  if(!r.ok||Number(j.responseStatus)!==200)throw new Error('translation failed');
+  const d=new DOMParser().parseFromString(j.responseData.translatedText,'text/html');
+  done.push(d.documentElement.textContent);
+ }
+ return done.join(to==='en'?' ':'');
+}
 async function translate(){
  const names={en:'English',zh:'Simplified Chinese'};
  const targets=Object.keys(names).filter(c=>auto[c]);
@@ -154,6 +171,13 @@ render();
  if(!window.claude||!window.claude.use){
   if(location.hash!=='#edit')return;
   artifact={publish:async h=>{const a=el('a',{href:URL.createObjectURL(new Blob([h],{type:'text/html'})),download:'index.html'});document.body.append(a);a.click();a.remove()}};
+  sample={json:async p=>{
+   const to=p.includes('into English')?'en':'zh-CN';
+   const out=[];
+   for(const text of JSON.parse(p.slice(p.indexOf('\n')+1)))out.push(await freeTranslate(text,to));
+   return out;
+  }};
+  auto.zh=true;
   render();return;
  }
  const a=await window.claude.use('artifact');if(!a)return;
